@@ -1,7 +1,8 @@
 {
   "name": "hass_get_me_info",
   "private": true,
-  "version": "26.12.27",
+  "version": "26.12.270",
+  "releaseVersion": "26.12.027",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -1,6 +1,6 @@
 # HA Analyst Tools · revisión 26.12.027
 
-Base `c731579629f8b4117756514f221de61559a138db`. Candidato independiente; no despliegue. Ningún acceso a HA real ni proveedor IA, ninguna credencial ni inventario doméstico: solo fixtures sintéticas. La versión de producto `26.12.027` se obtiene del primer encabezado de CHANGELOG; npm usa SemVer `26.12.27` (ceros iniciales no admitidos) y el test exige equivalencia. Añadir entrada al historial, actualizar versión package-lock/package.json y verificar `npm test`.
+Base `c731579629f8b4117756514f221de61559a138db`. Candidato independiente; no despliegue. Ningún acceso a HA real ni proveedor IA, ninguna credencial ni inventario doméstico: solo fixtures sintéticas. La versión de producto `26.12.027` se obtiene del primer encabezado de CHANGELOG; `package.json.releaseVersion` conserva el literal `26.12.027` y npm usa SemVer `26.12.270` según la regla canónica Entropy Map `YY.MM.(DD*10+N)` a partir de `YY.MM.NDD`. Las pruebas exigen concordancia con el manifiesto y ambas versiones del lockfile. Añadir entrada al historial, actualizar releaseVersion y versión package-lock/package.json y verificar `npm test`.
 
 ## Seguridad y dependencias (registro npm oficial, sin --force)
 
