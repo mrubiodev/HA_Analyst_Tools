@@ -12,6 +12,7 @@ import { useInventoryStore } from '@/store/inventoryStore'
 import { useVaultStore, vaultToken } from '@/store/vaultStore'
 import { runAgentLoop, sendLlmMessage, buildInventorySystemPrompt } from '@/lib/llmProviders'
 import { HAClient } from '@/lib/haApi'
+import { applyProviderPatch, loadScopedProviderConfig, providerCredentialScope, providerFetch } from '@/lib/providerSecurity'
 import { HA_TOOLS, READ_ONLY_TOOLS, ACTION_TOOLS } from '@/lib/haTools'
 import type { HaTool } from '@/lib/haTools'
 import type { LlmProvider, LlmMessage, LlmConfig, ToolCallDef } from '@/types/ha'
@@ -454,7 +455,11 @@ function ModalDialog({
 function loadLlmConfig(): LlmConfig {
   try {
     const raw = sessionStorage.getItem('ha-llm-config')
-    if (raw) return JSON.parse(raw) as LlmConfig
+    if (raw) {
+      const safe = loadScopedProviderConfig(JSON.parse(raw) as LlmConfig & { credentialScope?: string })
+      saveLlmConfig(safe)
+      return safe
+    }
   } catch { /* ignore */ }
   return {
     provider: 'claude',
@@ -472,7 +477,9 @@ function loadLlmConfig(): LlmConfig {
     llmstudioContextReserveTokens: DEFAULT_LLMSTUDIO_RESERVE,
   }
 }
-function saveLlmConfig(cfg: LlmConfig) { sessionStorage.setItem('ha-llm-config', JSON.stringify(cfg)) }
+function saveLlmConfig(cfg: LlmConfig) {
+  try { sessionStorage.setItem('ha-llm-config', JSON.stringify({ ...cfg, credentialScope: providerCredentialScope(cfg) })) } catch { /* Ephemeral configuration only. */ }
+}
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
@@ -525,7 +532,7 @@ export function AgenteTab() {
   const compactRef = useRef<Record<string, unknown> | null>(null)
 
   function updateConfig(patch: Partial<LlmConfig>) {
-    const next = { ...config, ...patch }
+    const next = applyProviderPatch(config, patch)
     setConfig(next)
     saveLlmConfig(next)
     setProviderStatus('idle')
@@ -542,7 +549,7 @@ export function AgenteTab() {
         setLlmstudioModelInfos({})
         if (config.provider === 'ollama') {
           const base = (config.ollamaUrl || 'http://localhost:11434').replace(/\/$/, '')
-          const res = await fetch(`${base}/api/models`)
+          const res = await providerFetch(`${base}/api/models`)
           if (res.ok) {
             const data = await res.json()
             if (Array.isArray(data)) setAvailableModels((data as unknown[]).map((m) => { const mm = m as Record<string, unknown>; return (mm['name'] as string) || String(mm) }))
@@ -555,7 +562,7 @@ export function AgenteTab() {
             : [`${base}/api/v1/models`, `${base}/v1/models`]
           for (const u of tryUrls) {
             try {
-              const r = await fetch(u, isDev ? { headers: { 'x-llm-base': base } } : undefined)
+              const r = await providerFetch(u, isDev ? { headers: { 'x-llm-base': base } } : undefined)
               if (!r.ok) continue
               const d = await r.json()
               const normalized = normalizeLlmStudioModels(d)
@@ -564,17 +571,12 @@ export function AgenteTab() {
                 setLlmstudioModelInfos(normalized.infos)
                 break
               }
-            } catch (err) { console.debug('llmstudio model fetch', err) }
+            } catch { /* No credentials or response details in the console. */ }
           }
         } else {
           const canDiscoverModels = compatibleModelsUrl && (config.provider === 'omniroute' || Boolean(config.apiKey))
           if (!canDiscoverModels) return
-          if (!import.meta.env.DEV && compatibleModelsUrl.startsWith('http://')) {
-            setProviderStatus('error')
-            setProviderStatusMessage('La URL del provider debe usar HTTPS en producción')
-            return
-          }
-          const r = await fetch(compatibleModelsUrl, { headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {} })
+          const r = await providerFetch(compatibleModelsUrl, { headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {} })
           if (r.ok) {
             const d = await r.json()
             const maybe = (d as Record<string, unknown>)['data']
@@ -586,8 +588,7 @@ export function AgenteTab() {
             }
           }
         }
-      } catch (e) {
-        console.debug('fetchModels error', e)
+      } catch {
         setProviderStatus('error')
         setProviderStatusMessage('No se pudo verificar el endpoint del provider. Revisa HTTPS, certificado y CORS.')
       }
@@ -871,6 +872,7 @@ export function AgenteTab() {
               <label className="text-[10px] text-muted-foreground uppercase tracking-wide">Proveedor LLM</label>
               <select
                 value={config.provider}
+                disabled={loading || providerStatus === 'testing'}
                 onChange={(e) => updateConfig({ provider: e.target.value as LlmProvider })}
                 className="w-full h-8 rounded-md border border-input bg-background px-2 py-1 text-xs mt-1"
               >
@@ -881,7 +883,7 @@ export function AgenteTab() {
             </div>
 
             {/* Modal buttons */}
-            <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs justify-start" onClick={() => setLlmDialogOpen(true)}>
+            <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs justify-start" onClick={() => setLlmDialogOpen(true)} disabled={loading || providerStatus === 'testing'}>
               <Settings className="w-3.5 h-3.5" /> Configurar modelo
             </Button>
             <Button variant="outline" size="sm" className="w-full gap-1.5 text-xs justify-start" onClick={() => setCtxDialogOpen(true)}>
@@ -1070,7 +1072,7 @@ export function AgenteTab() {
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">API Key</label>
               <Input type="password" placeholder="sk-... / sk-ant-..." value={config.apiKey} onChange={(e) => updateConfig({ apiKey: e.target.value })} />
-              <p className="text-xs text-muted-foreground">Guardado en sessionStorage</p>
+              <p className="text-xs text-muted-foreground">Guardado en esta pestaña; al cambiar proveedor se borra la clave.</p>
             </div>
           )}
 

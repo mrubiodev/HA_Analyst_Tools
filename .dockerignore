@@ -1,0 +1,20 @@
+# Include only reproducible build inputs; never send local secrets, node_modules, Git or exports.
+**
+!package.json
+!package-lock.json
+!CHANGELOG.md
+!index.html
+!vite.config.ts
+!tsconfig.json
+!tsconfig.app.json
+!tsconfig.node.json
+!tailwind.config.js
+!postcss.config.js
+!eslint.config.js
+!nginx.conf
+!src/
+!src/**
+!public/
+!public/**
+!tests/
+!tests/**

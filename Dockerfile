@@ -8,7 +8,7 @@ RUN npm ci
 
 # Copiar el resto del código y construir
 COPY . .
-RUN npm run build
+RUN npm test && npm run lint && npm run build
 
 # ── Stage 2: Serve ──────────────────────────────────────────
 FROM nginx:stable-alpine

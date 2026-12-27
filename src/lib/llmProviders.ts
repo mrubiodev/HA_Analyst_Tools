@@ -1,3 +1,4 @@
+import { providerFetch } from './providerSecurity'
 import { executeAllowedTool } from './toolPolicy'
 import type { LlmConfig, LlmMessage, ToolCallDef } from '@/types/ha'
 import { estimateTokens } from '@/lib/utils'
@@ -135,7 +136,7 @@ async function postOpenAIChatCompletion(
   headers: Record<string, string> = {},
   allowInjectedTools = false,
 ): Promise<LlmResponse> {
-  const res = await fetch(url, {
+  const res = await providerFetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
@@ -196,7 +197,7 @@ async function sendClaude(
   }
   if (anthropicTools.length > 0) body['tools'] = anthropicTools
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
+  const res = await providerFetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: {
       'x-api-key': config.apiKey,
@@ -302,7 +303,7 @@ async function sendOllama(
 
   const body = buildOpenAIChatBody(model, ollamaMessages, config, tools, false, false)
 
-  const res = await fetch(`${base}/api/chat`, {
+  const res = await providerFetch(`${base}/api/chat`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -549,20 +550,24 @@ export async function sendLlmMessage(
       ? systemPrompt + '\n' + buildToolsSystemPromptSection(tools)
       : systemPrompt
 
-  const compatibleProvider = OPENAI_COMPATIBLE_PROVIDERS[config.provider as OpenAICompatibleProvider]
-  if (compatibleProvider) {
-    return sendOpenAICompatible(messages, effectiveSystemPrompt, config, compatibleProvider(config), tools)
-  }
+  try {
+    const compatibleProvider = OPENAI_COMPATIBLE_PROVIDERS[config.provider as OpenAICompatibleProvider]
+    if (compatibleProvider) {
+      return await sendOpenAICompatible(messages, effectiveSystemPrompt, config, compatibleProvider(config), tools)
+    }
 
-  switch (config.provider) {
-    case 'claude':
-      return sendClaude(messages, effectiveSystemPrompt, config, tools)
-    case 'ollama':
-      return sendOllama(messages, effectiveSystemPrompt, config, tools)
-    case 'llmstudio':
-      return sendLlmStudio(messages, effectiveSystemPrompt, config, tools)
-    default:
-      return { content: '', error: 'Unknown LLM provider', stopReason: 'error' }
+    switch (config.provider) {
+      case 'claude':
+        return await sendClaude(messages, effectiveSystemPrompt, config, tools)
+      case 'ollama':
+        return await sendOllama(messages, effectiveSystemPrompt, config, tools)
+      case 'llmstudio':
+        return await sendLlmStudio(messages, effectiveSystemPrompt, config, tools)
+      default:
+        return { content: '', error: 'Unknown LLM provider', stopReason: 'error' }
+    }
+  } catch {
+    return { content: '', error: 'No se pudo completar la solicitud al proveedor. Revisa HTTPS, CORS y la configuraci\u00f3n.', stopReason: 'error' }
   }
 }
 

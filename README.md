@@ -35,6 +35,8 @@ Para conectar la aplicación, introduce la URL completa de Home Assistant y un L
 
 La URL se conserva en `localStorage`. El token de Home Assistant y la configuración del agente se guardan en `sessionStorage` de la pestaña. Si usas un proveedor de IA remoto, se envían a ese proveedor los mensajes y el contexto que hayas incluido en la conversación. Los proveedores locales envían las solicitudes a la dirección configurada.
 
+La clave IA se vincula al proveedor (y al destino OmniRoute). Al cambiar a otro proveedor o URL de OmniRoute se borra la clave y hay que introducir la correspondiente. Al migrar desde configuraciones antiguas sin esa vinculación se solicita de nuevo la clave; no se envían cookies ni se aceptan redirecciones del proveedor. Los datos de contexto y conversación siguen siendo información que se transmite al proveedor elegido cuando se consulta.
+
 > **Acciones del agente:** el agente incluye herramientas de lectura y herramientas que pueden ejecutar servicios, emitir eventos o actualizar estados de HA. Las acciones del agente requieren conexión, habilitación y confirmación de cada operación. La pestaña API HA también incluye operaciones POST con confirmación de escritura.
 
 ## Límites actuales
