@@ -23,7 +23,7 @@ export const useVaultStore = create<VaultState>()(
       connected: false,
       connecting: false,
       error: null,
-      setUrl: (url) => set({ url }),
+      setUrl: (url) => set({ url, connected: false }),
       setToken: (token) => set({ token }),
       setConnected: (connected) => set({ connected }),
       setConnecting: (connecting) => set({ connecting }),

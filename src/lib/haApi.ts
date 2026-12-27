@@ -1,3 +1,4 @@
+import { normalizeHttpOrigin } from './httpOrigin'
 import type {
   HaStateRaw,
   HaAreaRaw,
@@ -34,7 +35,7 @@ export class HAClient {
 
   constructor(url: string, token: string) {
     // Normalize: strip trailing slash
-    this.baseUrl = url.replace(/\/$/, '')
+    this.baseUrl = normalizeHttpOrigin(url)
     this.headers = {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
@@ -47,7 +48,7 @@ export class HAClient {
     const headers: Record<string, string> = isDev
       ? { ...this.headers, 'X-HA-Base': this.baseUrl }
       : { ...this.headers }
-    const res = await fetch(url, { headers })
+    const res = await fetch(url, { headers, credentials: 'omit', redirect: 'error' })
     if (!res.ok) {
       const text = await res.text().catch(() => '')
       throw new Error(`HA API ${res.status}: ${text || res.statusText}`)
@@ -64,6 +65,8 @@ export class HAClient {
     const res = await fetch(url, {
       method: 'POST',
       headers,
+      credentials: 'omit',
+      redirect: 'error',
       body: body !== undefined ? JSON.stringify(body) : undefined,
     })
     if (!res.ok) {
@@ -168,7 +171,7 @@ export class HAClient {
     const headers: Record<string, string> = isDev
       ? { ...this.headers, 'X-HA-Base': this.baseUrl }
       : { ...this.headers }
-    const res = await fetch(url, { headers })
+    const res = await fetch(url, { headers, credentials: 'omit', redirect: 'error' })
     if (!res.ok) throw new Error(`HA API ${res.status}: ${res.statusText}`)
     return res.text()
   }
@@ -196,7 +199,7 @@ export class HAClient {
   ): Promise<HaStateRaw[]> {
     return this.post<HaStateRaw[]>(`services/${encodeURIComponent(domain)}/${encodeURIComponent(service)}`, {
       ...(serviceData ?? {}),
-      ...(target ? { target } : {}),
+      ...(target ?? {}),
     })
   }
 
@@ -227,6 +230,8 @@ export class HAClient {
     const res = await fetch(url, {
       method: 'POST',
       headers,
+      credentials: 'omit',
+      redirect: 'error',
       body: JSON.stringify({ template }),
     })
     if (!res.ok) throw new Error(`HA API ${res.status}: ${res.statusText}`)

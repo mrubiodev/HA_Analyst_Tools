@@ -1,7 +1,8 @@
+import { executeAllowedTool } from './toolPolicy'
 import type { LlmConfig, LlmMessage, ToolCallDef } from '@/types/ha'
 import { estimateTokens } from '@/lib/utils'
 import type { HaTool } from '@/lib/haTools'
-import { executeHaTool, buildToolsSystemPromptSection } from '@/lib/haTools'
+import { executeHaTool, buildToolsSystemPromptSection, ACTION_TOOLS } from '@/lib/haTools'
 import type { HAClient } from '@/lib/haApi'
 
 export interface LlmResponse {
@@ -577,6 +578,8 @@ export interface AgentLoopResult {
 
 export interface AgentLoopOptions {
   maxIterations?: number
+  authorizeAction?: (name: string, args: Record<string, unknown>) => boolean | Promise<boolean>
+  canExecute?: () => boolean
   onToolCall?: (call: ToolCallDef, result: unknown) => void
 }
 
@@ -641,8 +644,10 @@ export async function runAgentLoop(
     for (const call of response.toolCalls) {
       let result: unknown
       try {
-        const args = JSON.parse(call.function.arguments) as Record<string, unknown>
-        result = await executeHaTool(call.function.name, args, haClient)
+        result = opts.canExecute && !opts.canExecute() ? { error: 'Conexión finalizada' } : await executeAllowedTool(call.function.name, call.function.arguments, tools.map(t => t.function.name), ACTION_TOOLS, opts.authorizeAction, async (name,args) => {
+          if (opts.canExecute && !opts.canExecute()) return {error:'Conexión finalizada'}
+          return executeHaTool(name,args,haClient)
+        })
       } catch (err) {
         result = { error: String(err) }
       }

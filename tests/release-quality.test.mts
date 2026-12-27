@@ -1,0 +1,17 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {importInventory} from '../src/lib/inventoryImport.ts'
+import {normalizeHttpOrigin} from '../src/lib/httpOrigin.ts'
+import {executeAllowedTool,parseJsonObject} from '../src/lib/toolPolicy.ts'
+import * as XLSX from 'xlsx'
+import {readFileSync} from 'node:fs'
+
+test('partial slim inventory round trip without mutation',()=>{
+ const raw={ha_url:'https://synthetic.invalid', sensors:[{entity_id:'sensor.synthetic',state:'5',name:'Synthetic'}]};const inv=importInventory(raw);assert.equal(inv.sensors[0].state,'5');assert.deepEqual(inv.sensors[0].attributes,{});assert.deepEqual(inv.automations,[]);assert.equal(inv.ha_url,raw.ha_url);assert.equal('attributes' in raw.sensors[0],false)
+})
+test('reject malformed/duplicates',()=>{ for(const data of [null,{}, {sensors:{}}, {sensors:[{entity_id:'bad',state:'ok'}]}, {sensors:[{entity_id:'sensor.test',state:'x'}],actuators:[{entity_id:'sensor.test',state:'x'}]}]) assert.throws(()=>importInventory(data)) })
+test('strict HTTP origin',()=>{assert.equal(normalizeHttpOrigin(' https://synthetic.invalid/ '),'https://synthetic.invalid');for(const url of ['file:///path','https://user:pass@synthetic.invalid','https://synthetic.invalid/path','https://synthetic.invalid/?x=1'])assert.throws(()=>normalizeHttpOrigin(url))})
+test('tool allowlist and mutation consent fail closed',async()=>{let calls=0;const exec=async()=>{calls++;return 'ok'};assert.deepEqual(await executeAllowedTool('write','{}',['read'],['write'],()=>true,exec),{error:'Herramienta no habilitada'});assert.deepEqual(await executeAllowedTool('write','{}',['write'],['write'],undefined,exec),{error:'Acción no autorizada'});await executeAllowedTool('write','{}',['write'],['write'],()=>false,exec);await executeAllowedTool('read','[]',['read'],['write'],undefined,exec);assert.equal(calls,0);assert.equal(await executeAllowedTool('read','{}',['read'],['write'],undefined,exec),'ok');assert.equal(await executeAllowedTool('write','{}',['write'],['write'],()=>true,exec),'ok');assert.equal(calls,2)})
+test('manual JSON refuses malformed data',()=>{assert.deepEqual(parseJsonObject(''),{});assert.deepEqual(parseJsonObject('{"x":1}'),{x:1});for(const raw of ['{','null','[]','"text"'])assert.throws(()=>parseJsonObject(raw))})
+test('SheetJS writes synthetic worksheet and keeps formula-like values as text',()=>{const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Name','Value'],['synthetic','=1+1']]),'Test');const bytes=XLSX.write(wb,{type:'buffer',bookType:'xlsx'});const parsed=XLSX.read(bytes,{type:'buffer'});assert.equal(parsed.Sheets.Test.B2.v,'=1+1');assert.equal(parsed.Sheets.Test.B2.f,undefined);assert.equal(XLSX.version,'0.20.3')})
+test('package semver and display version agree',()=>{const changelog=readFileSync('CHANGELOG.md','utf8');const version=changelog.match(/^## (\d+\.\d+\.\d+)/m)?.[1];const pkg=JSON.parse(readFileSync('package.json','utf8'));assert.equal(version,'26.12.027');assert.equal(version?.split('.').map(Number).join('.'),pkg.version)})

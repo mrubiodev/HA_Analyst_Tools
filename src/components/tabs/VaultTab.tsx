@@ -6,12 +6,13 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useVaultStore, vaultToken } from '@/store/vaultStore'
 import { useInventoryStore } from '@/store/inventoryStore'
 import { HAClient, parseInventory } from '@/lib/haApi'
-import type { Inventory } from '@/types/ha'
+import { importInventory, MAX_INVENTORY_BYTES } from '@/lib/inventoryImport'
+import { normalizeHttpOrigin } from '@/lib/httpOrigin'
 
 export function VaultTab() {
   const { url, setUrl, connected, setConnected, connecting, setConnecting, error, setError } =
     useVaultStore()
-  const { setInventory, loading } = useInventoryStore()
+  const { setInventory, loading, setLoading } = useInventoryStore()
 
   const [localToken, setLocalToken] = useState(() => vaultToken.get())
   const [showToken, setShowToken] = useState(false)
@@ -28,7 +29,7 @@ export function VaultTab() {
     }
     let haOrigin: URL
     try {
-      haOrigin = new URL(url.trim())
+      haOrigin = new URL(normalizeHttpOrigin(url))
     } catch {
       setError('La URL de Home Assistant no es válida. Usa una dirección completa, por ejemplo https://ha.example.com')
       setConnected(false)
@@ -36,22 +37,23 @@ export function VaultTab() {
     }
     if (window.location.protocol === 'https:' && haOrigin.protocol !== 'https:') {
       setCorsError(true)
-      setError('No se puede conectar: esta aplicación usa HTTPS y Home Assistant está configurado con HTTP. Publica Home Assistant mediante HTTPS y añade el origen permitido en configuration.yaml:\n\nhttp:\n  cors_allowed_origins:\n    - "https://hasstools.mrubiodev.com"')
+      setError('No se puede conectar: esta aplicación usa HTTPS y Home Assistant está configurado con HTTP. Publica Home Assistant mediante HTTPS y añade el origen permitido en configuration.yaml:\n\nhttp:\n  cors_allowed_origins:\n    - "' + window.location.origin + '"')
       setConnected(false)
       return
     }
+    setConnected(false)
     setConnecting(true)
     setError(null)
     setCorsError(false)
 
     try {
-      const client = new HAClient(url, localToken)
+      const client = new HAClient(haOrigin.origin, localToken)
       const ok = await client.ping()
       if (!ok) {
         const pingError = client.getPingError()?.toLowerCase() ?? ''
         if (pingError.includes('failed to fetch') || pingError.includes('cors') || pingError.includes('networkerror')) {
           setCorsError(true)
-          setError('Home Assistant no permite el origen de esta aplicación. Añade esto a configuration.yaml y reinicia Home Assistant:\n\nhttp:\n  cors_allowed_origins:\n    - "https://hasstools.mrubiodev.com"')
+          setError('Home Assistant no permite el origen de esta aplicación. Añade esto a configuration.yaml y reinicia Home Assistant:\n\nhttp:\n  cors_allowed_origins:\n    - "' + window.location.origin + '"')
         } else {
           setError('No se pudo conectar. Verifica la URL y el token.')
         }
@@ -65,14 +67,14 @@ export function VaultTab() {
         client.getAreas(),
         client.getEntityRegistry(),
       ])
-      const inv = parseInventory(states, areas, url, entityRegistry)
+      const inv = parseInventory(states, areas, haOrigin.origin, entityRegistry)
       setInventory(inv)
       setConnected(true)
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e)
       if (msg.toLowerCase().includes('failed to fetch') || msg.toLowerCase().includes('cors')) {
         setCorsError(true)
-        setError('Error de red (posiblemente CORS). Añade esto a configuration.yaml de Home Assistant:\n\nhttp:\n  cors_allowed_origins:\n    - "https://hasstools.mrubiodev.com"')
+        setError('Error de red (posiblemente CORS). Añade esto a configuration.yaml de Home Assistant:\n\nhttp:\n  cors_allowed_origins:\n    - "' + window.location.origin + '"')
       } else {
         setError(msg)
       }
@@ -85,22 +87,21 @@ export function VaultTab() {
   function handleLoadJson(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
+    if (file.size > MAX_INVENTORY_BYTES) { setError('El JSON supera 16 MiB'); e.target.value = ''; return }
+    setLoading(true)
     const reader = new FileReader()
+    reader.onerror = () => { setError('No se pudo leer el JSON'); setLoading(false) }
     reader.onload = (ev) => {
       try {
-        const data = JSON.parse(ev.target?.result as string) as Inventory
-        if (!data.automations || !data.sensors) {
-          setError('JSON inválido: no parece un inventario de HA válido')
-          return
-        }
+        const data = importInventory(JSON.parse(ev.target?.result as string))
         setInventory(data)
-        setConnected(true)
+        setConnected(false)
+        setLocalToken('')
+        vaultToken.clear()
         setError(null)
-        // fake url
-        setUrl(data.ha_url || 'Cargado desde archivo')
-      } catch {
-        setError('No se pudo parsear el JSON')
-      }
+      } catch (error) {
+        setError(error instanceof Error ? error.message : 'JSON inválido')
+      } finally { setLoading(false) }
     }
     reader.readAsText(file)
     // reset input
@@ -109,6 +110,7 @@ export function VaultTab() {
 
   function handleClearToken() {
     setLocalToken('')
+    setConnected(false)
     vaultToken.clear()
     setError(null)
   }
@@ -139,7 +141,7 @@ export function VaultTab() {
             <Input
               placeholder="http://homeassistant.local:8123"
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => { setUrl(e.target.value); setConnected(false); setLocalToken(''); vaultToken.clear() }}
               disabled={connecting || loading}
             />
           </div>
@@ -151,7 +153,7 @@ export function VaultTab() {
                 type={showToken ? 'text' : 'password'}
                 placeholder="eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9..."
                 value={localToken}
-                onChange={(e) => setLocalToken(e.target.value)}
+                onChange={(e) => { setLocalToken(e.target.value); setConnected(false) }}
                 disabled={connecting || loading}
                 className="pr-20"
               />
@@ -168,6 +170,7 @@ export function VaultTab() {
                   <button
                     type="button"
                     onClick={handleClearToken}
+                    disabled={connecting}
                     className="text-xs text-muted-foreground hover:text-foreground transition-colors"
                   >
                     Limpiar
@@ -222,7 +225,7 @@ export function VaultTab() {
           <label className="inline-flex items-center gap-2 cursor-pointer h-8 rounded-md border border-input bg-transparent px-3 text-xs shadow-sm hover:bg-accent hover:text-accent-foreground transition-colors">
             <Upload className="w-3.5 h-3.5" />
             Seleccionar ha_inventory.json
-            <input type="file" accept=".json" className="hidden" onChange={handleLoadJson} />
+            <input type="file" accept=".json" disabled={connecting || loading} className="hidden" onChange={handleLoadJson} />
           </label>
         </CardContent>
       </Card>

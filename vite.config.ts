@@ -6,154 +6,45 @@ import { request as httpsRequest } from 'node:https'
 import { URL } from 'node:url'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 
-/**
- * Dev-only proxy: forwards /ha-proxy/<api-path> to the real HA server.
- * The caller sets the X-HA-Base header with the full HA origin so the
- * proxy target stays dynamic (user-entered at runtime).
- */
-function haProxyPlugin(): Plugin {
+// Development proxy is deliberately local-only. Desktop production build never runs it.
+function localProxy(prefix: string, header: string, apiOnly: boolean): Plugin {
   return {
-    name: 'ha-proxy',
+    name: prefix,
     configureServer(server) {
-      server.middlewares.use('/ha-proxy', (req: IncomingMessage, res: ServerResponse) => {
-          // Debug: log incoming proxy requests for easier troubleshooting
-          // (will appear in the terminal running the Vite dev server).
-          try {
-            console.debug(`[ha-proxy] ${req.method} ${req.url} - X-HA-Base: ${String(req.headers['x-ha-base'] ?? '')}`)
-          } catch {
-            /* ignore */
-          }
-
-          const haBase = req.headers['x-ha-base'] as string | undefined
-          if (!haBase) {
-            res.statusCode = 400
-            res.end('Missing X-HA-Base header')
-            return
-          }
-
-          let targetUrl: URL
-          try {
-            targetUrl = new URL(`${haBase}${req.url ?? '/'}`)
-          } catch {
-            res.statusCode = 400
-            res.end('Invalid X-HA-Base header')
-            return
-          }
-
-        const transport = targetUrl.protocol === 'https:' ? httpsRequest : httpRequest
-        const headers = { ...req.headers }
-        delete headers['x-ha-base']
-        delete headers['host']
-
-        const proxyReq = transport(
-          {
-            hostname: targetUrl.hostname,
-            port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
-            path: targetUrl.pathname + targetUrl.search,
-            method: req.method,
-            headers: { ...headers, host: targetUrl.host },
-          },
-          (proxyRes) => {
-            // Log proxied response status for easier debugging
-            try {
-              console.debug(`[ha-proxy] proxied -> ${targetUrl.href} : ${proxyRes.statusCode}`)
-            } catch {
-              /* ignore */
-            }
-
-            // If the proxied server returned an error, buffer up to a limit
-            // and log the response body to help diagnose 4xx/5xx failures.
-            const status = proxyRes.statusCode ?? 0
-            if (status >= 400) {
-              const chunks: Buffer[] = []
-              let size = 0
-              const MAX = 8 * 1024 // 8KB
-              proxyRes.on('data', (chunk: Buffer) => {
-                if (size < MAX) {
-                  const toTake = Math.min(MAX - size, chunk.length)
-                  chunks.push(chunk.slice(0, toTake))
-                  size += toTake
-                }
-              })
-              proxyRes.on('end', () => {
-                try {
-                  const body = Buffer.concat(chunks).toString('utf8')
-                  console.debug(`[ha-proxy] proxied body (first ${MAX} bytes):`, body)
-                } catch {
-                  /* ignore */
-                }
-              })
-            }
-
-            res.writeHead(proxyRes.statusCode!, proxyRes.headers)
-            proxyRes.pipe(res)
-          },
-        )
-
-        proxyReq.on('error', (err) => {
-          if (!res.headersSent) {
-            res.statusCode = 502
-            res.end(`Proxy error: ${err.message}`)
-          }
-        })
-
-        req.pipe(proxyReq)
-      })
-    },
-  }
-}
-
-/**
- * Dev-only proxy: forwards /llmstudio-proxy/<path> to the LLMStudio server.
- * The caller sets the X-LLM-Base header with the full LLMStudio origin.
- */
-function llmStudioProxyPlugin(): Plugin {
-  return {
-    name: 'llmstudio-proxy',
-    configureServer(server) {
-      server.middlewares.use('/llmstudio-proxy', (req: IncomingMessage, res: ServerResponse) => {
-        const llmBase = req.headers['x-llm-base'] as string | undefined
-        if (!llmBase) {
-          res.statusCode = 400
-          res.end('Missing X-LLM-Base header')
-          return
-        }
-
-        let targetUrl: URL
+      server.middlewares.use(`/${prefix}`, (req: IncomingMessage, res: ServerResponse) => {
+        const reject = (status: number, message: string) => { res.statusCode = status; res.end(message) }
+        const host = req.headers.host ?? ''
+        const origin = req.headers.origin
+        const remote = req.socket.remoteAddress ?? ''
+        if (!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(remote) || !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) || (origin && origin !== `http://${host}` && origin !== `https://${host}`) || req.headers['sec-fetch-site'] === 'cross-site') return reject(403,'Local same-origin access only')
+        if (!['GET','POST'].includes(req.method ?? '')) return reject(405,'Method not allowed')
+        const raw = req.headers[header]
+        if (typeof raw !== 'string') return reject(400,'Missing proxy origin')
+        let target: URL
         try {
-          targetUrl = new URL(`${llmBase}${req.url ?? '/'}`)
-        } catch {
-          res.statusCode = 400
-          res.end('Invalid X-LLM-Base header')
-          return
+          const base = new URL(raw)
+          // LLM Studio may use /v1 as its explicitly configured API prefix.
+          if (!['http:','https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash || (apiOnly && base.pathname !== '/')) throw new Error('Invalid origin')
+          const requestPath = req.url ?? '/'
+          if (!requestPath.startsWith('/') || requestPath.startsWith('//') || requestPath.includes('\\')) throw new Error('Invalid path')
+          target = new URL(base.pathname.replace(/\/$/,'') + requestPath, base.origin)
+          if (target.origin !== base.origin || (apiOnly && !target.pathname.startsWith('/api/'))) throw new Error('Invalid destination')
+        } catch { return reject(400,'Invalid proxy origin or path') }
+        const transport = target.protocol === 'https:' ? httpsRequest : httpRequest
+        const headers: Record<string,string> = {}
+        for (const key of ['authorization','content-type','accept','content-length']) {
+          const value = req.headers[key]; if (typeof value === 'string') headers[key]=value
         }
-
-        const transport = targetUrl.protocol === 'https:' ? httpsRequest : httpRequest
-        const headers = { ...req.headers }
-        delete headers['x-llm-base']
-        delete headers['host']
-
-        const proxyReq = transport(
-          {
-            hostname: targetUrl.hostname,
-            port: targetUrl.port || (targetUrl.protocol === 'https:' ? 443 : 80),
-            path: targetUrl.pathname + targetUrl.search,
-            method: req.method,
-            headers: { ...headers, host: targetUrl.host },
-          },
-          (proxyRes) => {
-            res.writeHead(proxyRes.statusCode!, proxyRes.headers)
-            proxyRes.pipe(res)
-          },
-        )
-
-        proxyReq.on('error', (err) => {
-          if (!res.headersSent) {
-            res.statusCode = 502
-            res.end(`Proxy error: ${err.message}`)
-          }
+        const proxyReq = transport({hostname:target.hostname.replace(/^\[|\]$/g,''),port:target.port || undefined, path:target.pathname+target.search,method:req.method,headers,timeout:30000}, proxyRes => {
+          if ((proxyRes.statusCode ?? 500) >= 300 && (proxyRes.statusCode ?? 500) < 400) { proxyRes.resume(); return reject(502,'Upstream redirect refused') }
+          res.statusCode=proxyRes.statusCode ?? 502
+          res.setHeader('content-type',proxyRes.headers['content-type'] ?? 'application/octet-stream')
+          res.setHeader('cache-control','no-store')
+          proxyRes.pipe(res)
         })
-
+        proxyReq.on('timeout',()=>proxyReq.destroy(new Error('timeout')))
+        proxyReq.on('error',()=>{if(!res.headersSent) reject(502,'Proxy request failed'); else res.destroy()})
+        req.on('aborted',()=>proxyReq.destroy())
         req.pipe(proxyReq)
       })
     },
@@ -161,7 +52,8 @@ function llmStudioProxyPlugin(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), haProxyPlugin(), llmStudioProxyPlugin()],
+  plugins: [react(), localProxy('ha-proxy','x-ha-base',true), localProxy('llmstudio-proxy','x-llm-base',false)],
+  server: { host: '127.0.0.1' },
   resolve: {
     alias: {
       '@': path.resolve('src'),

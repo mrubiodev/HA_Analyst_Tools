@@ -1,3 +1,4 @@
+import { parseJsonObject } from '@/lib/toolPolicy'
 import { useState, useCallback } from 'react'
 import {
   Database, Wrench, History, BookOpen, Radio, Settings2,
@@ -109,8 +110,8 @@ function StatesSection({ client }: { client: HAClient }) {
     if (!updateEntityId || !updateState) return
     setUpdateLoading(true); setUpdateError(null); setUpdateResult(null)
     try {
-      let attrs: Record<string, unknown> = {}
-      try { attrs = JSON.parse(updateAttrs) as Record<string, unknown> } catch { /* invalid */ }
+      const attrs = parseJsonObject(updateAttrs)
+      if (!window.confirm(`¿Actualizar estado ${updateEntityId}?`)) throw new Error('Acción cancelada')
       const res = await client.updateState(updateEntityId, updateState, attrs)
       setUpdateResult(res)
       // Refresh list of states to reflect the change (some integrations may override)
@@ -236,9 +237,9 @@ function ServicesSection({ client }: { client: HAClient }) {
     if (!callDomain || !callService) return
     setCallLoading(true); setCallError(null); setCallResult(null)
     try {
-      let data: Record<string, unknown> = {}
-      try { data = JSON.parse(callData) as Record<string, unknown> } catch { /* ignore */ }
+      const data = parseJsonObject(callData)
       const target = callTarget ? { entity_id: callTarget } : undefined
+      if (!window.confirm(`¿Ejecutar ${callDomain}.${callService} sobre ${callTarget || 'el destino del JSON (o todos si no se especifica)'}?`)) throw new Error('Acción cancelada')
       setCallResult(await client.callService(callDomain, callService, data, target))
     } catch (e) { setCallError(String(e)) }
     setCallLoading(false)
@@ -465,8 +466,8 @@ function EventsSection({ client }: { client: HAClient }) {
     if (!fireType) return
     setFireLoading(true); setFireError(null); setFireResult(null)
     try {
-      let data: Record<string, unknown> = {}
-      try { data = JSON.parse(fireData) as Record<string, unknown> } catch { /* ignore */ }
+      const data = parseJsonObject(fireData)
+      if (!window.confirm(`¿Emitir evento ${fireType}?`)) throw new Error('Acción cancelada')
       setFireResult(await client.fireEvent(fireType, data))
     } catch (e) { setFireError(String(e)) }
     setFireLoading(false)
@@ -806,8 +807,8 @@ function IntentsSection({ client }: { client: HAClient }) {
   async function handle() {
     setLoading(true); setError(null); setResult(null)
     try {
-      let data: Record<string, unknown> = {}
-      try { data = JSON.parse(intentData) as Record<string, unknown> } catch { /* ignore */ }
+      const data = parseJsonObject(intentData)
+      if (!window.confirm(`¿Ejecutar intent ${intentName}?`)) throw new Error('Acción cancelada')
       setResult(await client.handleIntent(intentName, data))
     } catch (e) { setError(String(e)) }
     setLoading(false)
@@ -859,10 +860,7 @@ export function HaApiTab() {
   const url = useVaultStore((s) => s.url)
   const connected = useVaultStore((s) => s.connected)
 
-  // Create client from current vault credentials
-  const client = new HAClient(url, vaultToken.get())
-
-  if (!connected) {
+  if (!connected || !vaultToken.get()) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3 text-muted-foreground">
         <AlertCircle className="w-10 h-10 opacity-30" />
@@ -871,10 +869,11 @@ export function HaApiTab() {
     )
   }
 
+  const client = new HAClient(url, vaultToken.get())
   return (
-    <div className="flex gap-6 h-[calc(100vh-200px)] min-h-[500px]">
+    <div className="flex flex-col md:flex-row gap-3 md:gap-6 min-h-[500px]">
       {/* Sidebar */}
-      <nav className="w-44 shrink-0 space-y-0.5">
+      <nav className="w-full md:w-44 shrink-0 flex md:block overflow-x-auto gap-1">
         {SECTIONS.map((s) => (
           <button
             key={s.id}
@@ -893,7 +892,7 @@ export function HaApiTab() {
       </nav>
 
       {/* Content panel */}
-      <Card className="flex-1 overflow-hidden">
+      <Card className="flex-1 min-w-0 overflow-hidden">
         <CardContent className="p-5 h-full overflow-auto">
           {activeSection === 'states'    && <StatesSection    client={client} />}
           {activeSection === 'services'  && <ServicesSection  client={client} />}

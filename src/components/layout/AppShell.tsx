@@ -1,3 +1,4 @@
+import { appVersion } from '@/lib/release'
 
 import { Shield, Wifi, WifiOff, Download, Home, AlertTriangle, Coffee } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -7,7 +8,7 @@ import { useZonesStore } from '@/store/zonesStore'
 import { ExportDialog } from '@/components/ui/ExportDialog'
 import { cn } from '@/lib/utils'
 
-type Tab = 'vault' | 'resumen' | 'explorer' | 'automatizaciones' | 'zonas' | 'agente' | 'haapi'
+type Tab = 'vault' | 'resumen' | 'explorer' | 'automatizaciones' | 'zonas' | 'agente' | 'haapi' | 'release'
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'vault', label: '🔐 Vault' },
@@ -16,6 +17,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'automatizaciones', label: '⚡ Automatizaciones' },
   { id: 'zonas', label: '🏠 Zonas' },
   { id: 'agente', label: '🤖 Agente IA' },
+  { id: 'release', label: 'Historial' },
   { id: 'haapi', label: '🛠️ API HA' },
 ]
 
@@ -36,10 +38,11 @@ export function AppShell({ activeTab, setActiveTab, children }: AppShellProps) {
     <div className="min-h-screen flex flex-col bg-background">
       {/* ── Header ──────────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-50 border-b border-border bg-card/80 backdrop-blur">
-        <div className="mx-auto max-w-screen-xl px-4 h-14 flex items-center gap-4">
+        <div className="mx-auto max-w-screen-xl px-3 py-2 min-h-14 flex flex-wrap items-center gap-2 sm:gap-4">
           <div className="flex items-center gap-2 mr-auto">
             <Home className="w-5 h-5 text-primary" />
             <span className="font-bold text-base tracking-tight">HA Analyst</span>
+            <button type="button" className="text-xs underline text-muted-foreground" onClick={() => setActiveTab('release')} aria-label="Historial de versiones">{appVersion}</button>
           </div>
 
           {/* Connection status */}
@@ -160,7 +163,7 @@ export function AppShell({ activeTab, setActiveTab, children }: AppShellProps) {
       </aside>
 
       {/* ── Content ─────────────────────────────────────────────────────── */}
-      <main className="flex-1 mx-auto w-full max-w-screen-xl px-4 py-6">
+      <main className="flex-1 min-w-0 mx-auto w-full max-w-screen-xl px-4 py-6">
         {children}
       </main>
     </div>

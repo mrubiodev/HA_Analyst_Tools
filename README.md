@@ -4,6 +4,8 @@
 
 # HA Analyst Tools
 
+Versión, novedades y evolución: [CHANGELOG.md](CHANGELOG.md). La versión y el historial también están visibles en la aplicación.
+
 > Aplicación web para analizar y documentar instalaciones de Home Assistant desde el navegador.
 
 ![Estado](https://img.shields.io/badge/estado-Activo-2ea44f)
@@ -33,13 +35,13 @@ Para conectar la aplicación, introduce la URL completa de Home Assistant y un L
 
 La URL se conserva en `localStorage`. El token de Home Assistant y la configuración del agente se guardan en `sessionStorage` de la pestaña. Si usas un proveedor de IA remoto, se envían a ese proveedor los mensajes y el contexto que hayas incluido en la conversación. Los proveedores locales envían las solicitudes a la dirección configurada.
 
-> **Acciones del agente:** el agente incluye herramientas de lectura y herramientas que pueden ejecutar servicios, emitir eventos o actualizar estados de HA. Habilita las acciones solo cuando quieras permitir cambios en tu instalación. La pestaña API HA también incluye operaciones POST.
+> **Acciones del agente:** el agente incluye herramientas de lectura y herramientas que pueden ejecutar servicios, emitir eventos o actualizar estados de HA. Las acciones del agente requieren conexión, habilitación y confirmación de cada operación. La pestaña API HA también incluye operaciones POST con confirmación de escritura.
 
 ## Límites actuales
 
 - La conexión online carga estados de entidades. El cliente REST todavía no obtiene el registro de áreas ni el registro de entidades de HA; por ello, la importación automática de áreas puede aparecer vacía. Puedes crear zonas manualmente. Un inventario JSON sí puede conservar áreas si las incluye.
 - La API REST y las funciones disponibles dependen de los permisos del token y de la versión/configuración de Home Assistant.
-- El inventario offline debe ser un JSON completo compatible con el modelo de inventario de la aplicación.
+- El importador acepta inventarios JSON completos y exportaciones parciales o ligeras de entidades/áreas. El modo offline no conecta con HA ni utiliza el URL del archivo para enviar credenciales. Las zonas de una exportación siguen sin importarse automáticamente.
 
 ## Desarrollo local
 

@@ -479,6 +479,7 @@ function saveLlmConfig(cfg: LlmConfig) { sessionStorage.setItem('ha-llm-config',
 export function AgenteTab() {
   const inventory = useInventoryStore((s) => s.inventory)
   const vaultUrl = useVaultStore((s) => s.url)
+  const connected = useVaultStore((s) => s.connected)
 
   // LLM config
   const [config, setConfig] = useState<LlmConfig>(loadLlmConfig)
@@ -624,29 +625,29 @@ export function AgenteTab() {
   }, [inventory, automationFilter])
 
   const activeTools = useMemo<HaTool[]>(() => {
-    if (!toolsEnabled) return []
+    if (!toolsEnabled || !connected) return []
     return HA_TOOLS.filter((t) => {
       if (READ_ONLY_TOOLS.includes(t.function.name)) return true
       if (actionsEnabled && ACTION_TOOLS.includes(t.function.name)) return true
       return false
     })
-  }, [toolsEnabled, actionsEnabled])
+  }, [toolsEnabled, actionsEnabled, connected])
 
   const systemPrompt = useMemo(() => {
     if (!inventory) return 'You are a Home Assistant expert. No inventory data is loaded yet.'
     const compact: Record<string, unknown> = {}
     if (includeAreas) {
-      compact.areas = selectedAreaIds.length > 0 ? inventory.areas.filter((ar) => selectedAreaIds.includes(ar.area_id)) : inventory.areas
+      compact.areas = inventory.areas.filter((ar) => selectedAreaIds.includes(ar.area_id))
     }
     if (includeAutomations) {
-      const autos = selectedAutomationIds.length > 0 ? inventory.automations.filter((a) => selectedAutomationIds.includes(a.entity_id)) : inventory.automations
+      const autos = inventory.automations.filter((a) => selectedAutomationIds.includes(a.entity_id))
       compact.automations = autos.map((a) => ({ entity_id: a.entity_id, name: a.name, state: a.state, mode: a.mode, last_triggered: a.last_triggered, area_name: a.area_name }))
     }
     if (inventory.scenes && (includeEntities || includeGroups)) {
       compact.scenes = inventory.scenes.map((s) => ({ entity_id: s.entity_id, name: s.name, entities_controlled: s.entities_controlled }))
     }
     if (includeGroups) {
-      const groups = selectedGroupIds.length > 0 ? inventory.groups.filter((g) => selectedGroupIds.includes(g.entity_id)) : inventory.groups
+      const groups = inventory.groups.filter((g) => selectedGroupIds.includes(g.entity_id))
       compact.groups = groups.map((g) => ({ entity_id: g.entity_id, name: g.name, members: g.members }))
     }
     if (inventory.scripts && (includeEntities || includeAutomations)) {
@@ -654,7 +655,7 @@ export function AgenteTab() {
     }
     if (includeEntities) {
       const allEntities = [...inventory.sensors, ...inventory.actuators]
-      const entities = selectedEntityIds.length > 0 ? allEntities.filter((e) => selectedEntityIds.includes(e.entity_id)) : allEntities
+      const entities = allEntities.filter((e) => selectedEntityIds.includes(e.entity_id))
       const makeEntry = (e: unknown) => {
         const ent = e as Record<string, unknown>
         switch (entityInfoLevel) {
@@ -723,12 +724,15 @@ export function AgenteTab() {
     }
 
     if (toolsEnabled && activeTools.length > 0) {
-      const haClient = new HAClient(vaultUrl, vaultToken.get())
+      const activeToken = vaultToken.get()
+      const haClient = new HAClient(vaultUrl, activeToken)
       // Create a collapsible agent block that accumulates steps in real time
       const blockId = `agent_${Date.now()}`
       setChatLog((prev) => [...prev, { kind: 'agent_block', id: blockId, steps: [], done: false }])
       const result = await runAgentLoop(nextMessages, systemPrompt, effectiveLlmConfig, activeTools, haClient, {
         maxIterations: 10,
+        canExecute: () => useVaultStore.getState().connected && useVaultStore.getState().url === vaultUrl && vaultToken.get() === activeToken,
+        authorizeAction: (name,args) => actionsEnabled && JSON.stringify(args).length <= 2000 && window.confirm(`¿Ejecutar esta acción en Home Assistant?\n${name}\n${JSON.stringify(args)}`),
         onToolCall: (call, toolResult) => {
           const isError = typeof toolResult === 'object' && toolResult !== null && 'error' in (toolResult as Record<string, unknown>)
           const step: AgentStep = { call, result: toolResult, ok: !isError }
@@ -911,20 +915,21 @@ export function AgenteTab() {
                 <Wrench className="w-3 h-3" /> Herramientas
               </label>
               <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-                <input type="checkbox" checked={toolsEnabled} onChange={(e) => setToolsEnabled(e.target.checked)} />
+                <input type="checkbox" disabled={!connected || loading} checked={toolsEnabled && connected} onChange={(e) => setToolsEnabled(e.target.checked)} />
                 <Wrench className="w-3 h-3 text-blue-400" />
                 Lectura RT
                 <span className="text-muted-foreground ml-1">({READ_ONLY_TOOLS.length})</span>
               </label>
-              {toolsEnabled && (
+              {toolsEnabled && connected && (
                 <label className="flex items-center gap-1.5 text-xs cursor-pointer pl-4">
-                  <input type="checkbox" checked={actionsEnabled} onChange={(e) => setActionsEnabled(e.target.checked)} />
+                  <input type="checkbox" disabled={!connected || loading} checked={actionsEnabled && connected} onChange={(e) => setActionsEnabled(e.target.checked)} />
                   <Zap className="w-3 h-3 text-orange-400" />
                   Acciones
                   <span className="text-muted-foreground ml-1">({ACTION_TOOLS.length})</span>
                 </label>
               )}
-              {toolsEnabled && (
+              {!connected && <p className="text-[10px] text-muted-foreground">Modo sin conexión: no se ejecutan herramientas de Home Assistant.</p>}
+              {toolsEnabled && connected && (
                 <p className="text-[10px] text-muted-foreground pl-1">
                   {activeTools.length} activas · {config.provider === 'claude' || config.provider === 'openai' || config.provider === 'openrouter' || config.provider === 'omniroute' ? 'native' : 'JSON inject'}
                 </p>
@@ -994,7 +999,8 @@ export function AgenteTab() {
               {inventory && !includeAutomations && !includeAreas && !includeEntities && !includeGroups && (
                 <p className="text-xs">El contexto está vacío por defecto. Añádelo manualmente desde “Configurar contexto”.</p>
               )}
-              {toolsEnabled && (
+              {!connected && <p className="text-[10px] text-muted-foreground">Modo sin conexión: no se ejecutan herramientas de Home Assistant.</p>}
+              {toolsEnabled && connected && (
                 <p className="text-xs text-blue-400 flex items-center gap-1">
                   <Wrench className="w-3 h-3" /> Agente activo — puede consultar HA en tiempo real
                 </p>

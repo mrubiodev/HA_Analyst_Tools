@@ -1,3 +1,4 @@
+import { ReleaseTab } from '@/components/tabs/ReleaseTab'
 import { useState } from 'react'
 import { AppShell } from '@/components/layout/AppShell'
 import { VaultTab } from '@/components/tabs/VaultTab'
@@ -8,7 +9,7 @@ import { ZonasTab } from '@/components/tabs/ZonasTab'
 import { AgenteTab } from '@/components/tabs/AgenteTab'
 import { HaApiTab } from '@/components/tabs/HaApiTab'
 
-type Tab = 'vault' | 'resumen' | 'explorer' | 'automatizaciones' | 'zonas' | 'agente' | 'haapi'
+type Tab = 'vault' | 'resumen' | 'explorer' | 'automatizaciones' | 'zonas' | 'agente' | 'haapi' | 'release'
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>('vault')
@@ -22,6 +23,7 @@ export default function App() {
       {activeTab === 'zonas' && <ZonasTab />}
       {activeTab === 'agente' && <AgenteTab />}
       {activeTab === 'haapi' && <HaApiTab />}
+      {activeTab === 'release' && <ReleaseTab />}
     </AppShell>
   )
 }
